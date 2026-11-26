@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>顺路驿站 · 骑手休息点（杨浦）</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛵</text></svg>">
+<link rel="stylesheet" href="lib/leaflet.css">
+<style>
+:root{
+  --blue:#2563eb; --blue-dark:#1e40af; --blue-light:#eff6ff;
+  --orange:#f59e0b; --orange-light:#fffbeb;
+  --green:#16a34a; --red:#dc2626;
+  --ink:#1f2937; --muted:#6b7280; --line:#e5e7eb; --bg:#f8fafc; --card:#ffffff;
+  --radius:14px;
+}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:var(--ink);background:var(--bg);overflow:hidden}
+
+/* ---------- header ---------- */
+header{
+  position:fixed;top:0;left:0;right:0;z-index:1200;height:54px;
+  display:flex;align-items:center;gap:10px;padding:0 14px;
+  background:linear-gradient(135deg,#1e40af 0%,#2563eb 60%,#3b82f6 100%);
+  color:#fff;box-shadow:0 2px 10px rgba(37,99,235,.28);
+}
+header .logo{font-size:20px}
+header h1{font-size:17px;font-weight:700;letter-spacing:.5px;white-space:nowrap}
+header .sub{font-size:11px;opacity:.85;margin-left:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#creditBadge{
+  margin-left:auto;display:flex;align-items:center;gap:6px;
+  background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.3);
+  padding:5px 12px;border-radius:999px;font-size:12.5px;font-weight:600;cursor:pointer;
+}
+#creditBadge .pts{font-size:15px;color:#fde68a}
+
+/* ---------- search ---------- */
+.searchWrap{position:fixed;top:62px;left:12px;right:12px;z-index:1200}
+#searchBox{
+  display:flex;align-items:center;gap:8px;background:var(--card);
+  border-radius:999px;padding:10px 16px;box-shadow:0 4px 18px rgba(15,23,42,.12);
+}
+#searchBox .icon{font-size:16px}
+#searchInput{flex:1;border:none;outline:none;font-size:14.5px;background:transparent;color:var(--ink)}
+#searchInput::placeholder{color:#9ca3af}
+#searchClear{display:none;border:none;background:#e5e7eb;color:#6b7280;width:20px;height:20px;border-radius:50%;font-size:12px;cursor:pointer;line-height:1}
+
+/* district chips */
+#chips{
+  position:fixed;top:112px;left:12px;right:12px;z-index:1150;
+  display:flex;gap:7px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none;
+}
+#chips::-webkit-scrollbar{display:none}
+.chip{
+  flex-shrink:0;border:none;background:var(--card);color:var(--muted);
+  font-size:12.5px;font-weight:600;padding:7px 14px;border-radius:999px;cursor:pointer;
+  box-shadow:0 2px 10px rgba(15,23,42,.1);transition:all .15s;font-family:inherit;
+}
+.chip.on{background:var(--blue);color:#fff;box-shadow:0 3px 12px rgba(37,99,235,.35)}
+.chip .cnt{opacity:.75;font-weight:500;margin-left:3px;font-size:11px}
+
+#results{
+  display:none;margin-top:8px;background:var(--card);border-radius:var(--radius);
+  box-shadow:0 8px 28px rgba(15,23,42,.16);max-height:42vh;overflow-y:auto;
+}
+.result-item{padding:12px 16px;border-bottom:1px solid var(--line);cursor:pointer;display:flex;gap:12px;align-items:center}
+.result-item:last-child{border-bottom:none}
+.result-item:hover{background:var(--blue-light)}
+.result-item .ri-icon{font-size:20px}
+.result-item .ri-main{flex:1;min-width:0}
+.result-item .ri-name{font-size:14.5px;font-weight:600}
+.result-item .ri-meta{font-size:12px;color:var(--muted);margin-top:2px}
+.result-empty{padding:20px;text-align:center;color:var(--muted);font-size:13.5px}
+
+/* ---------- map ---------- */
+#map{position:absolute;top:0;left:0;right:0;bottom:0;z-index:1}
+.leaflet-container{font-family:inherit}
+.leaflet-control-attribution{font-size:9px}
+
+/* pin */
+.pin{position:relative;display:flex;align-items:center;justify-content:center}
+.pin .dot{
+  width:34px;height:34px;border-radius:50% 50% 50% 4px;transform:rotate(-45deg);
+  display:flex;align-items:center;justify-content:center;
+  box-shadow:0 3px 8px rgba(15,23,42,.3);border:2.5px solid #fff;color:#fff;font-size:15px;
+}
+.pin .dot>span{transform:rotate(45deg)}
+.pin-full .dot{background:var(--red)}
+.pin-low .dot{background:var(--orange)}
+.pin-open .dot{background:var(--blue)}
+.pin-closed .dot{background:#9ca3af}
+.pin.active{z-index:1000}
+.pin.active .dot{
+  background:var(--green);animation:pulse 1.2s ease-in-out infinite;
+  width:42px;height:42px;font-size:18px;
+}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(22,163,74,.5)}50%{box-shadow:0 0 0 12px rgba(22,163,74,0)}}
+
+/* ---------- bottom sheet ---------- */
+#sheet{
+  position:fixed;left:0;right:0;bottom:0;z-index:1300;
+  background:var(--card);border-radius:20px 20px 0 0;
+  box-shadow:0 -8px 32px rgba(15,23,42,.2);
+  transform:translateY(105%);transition:transform .28s cubic-bezier(.32,.72,0,1);
+  max-height:72vh;display:flex;flex-direction:column;
+}
+#sheet.open{transform:translateY(0)}
+.sheet-handle{width:44px;height:5px;background:#d1d5db;border-radius:3px;margin:10px auto 0;cursor:grab;touch-action:none}
+.sheet-handle:active{cursor:grabbing}
+.sheet-topbar{display:flex;align-items:center;justify-content:space-between;padding:2px 14px 0 18px}
+.sheet-topbar .st-title{font-size:11px;color:var(--muted);letter-spacing:1px}
+.sheet-close{
+  border:none;background:#f3f4f6;color:#6b7280;width:30px;height:30px;border-radius:50%;
+  font-size:15px;cursor:pointer;line-height:1;display:flex;align-items:center;justify-content:center;
+  transition:background .15s,color .15s;flex-shrink:0;
+}
+.sheet-close:hover{background:#fee2e2;color:var(--red)}
+.sheet-body{padding:10px 18px 22px;overflow-y:auto}
+body.sheet-open{cursor:default}
+#tapHint{
+  position:fixed;left:50%;bottom:calc(72vh + 14px);transform:translateX(-50%);
+  background:rgba(15,23,42,.72);color:#fff;font-size:12px;padding:6px 14px;border-radius:999px;
+  z-index:1250;pointer-events:none;opacity:0;transition:opacity .3s;white-space:nowrap;
+}
+#tapHint.show{opacity:1}
+
+.shop-head{display:flex;gap:12px;align-items:flex-start;margin-bottom:12px}
+.shop-head .s-icon{font-size:26px;background:var(--blue-light);border-radius:12px;padding:9px}
+.shop-head .s-main{flex:1;min-width:0}
+.shop-head .s-name{font-size:18px;font-weight:700}
+.shop-head .s-street{font-size:12.5px;color:var(--muted);margin-top:2px}
+.badge{
+  display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;
+  padding:3px 9px;border-radius:999px;white-space:nowrap;margin-top:6px;margin-right:6px;
+}
+.badge-open{background:#dcfce7;color:var(--green)}
+.badge-low{background:var(--orange-light);color:#b45309}
+.badge-full{background:#fee2e2;color:var(--red)}
+.badge-closed{background:#f3f4f6;color:var(--muted)}
+
+.seats{display:flex;align-items:center;gap:6px;margin:8px 0 12px}
+.seat{
+  width:30px;height:30px;border-radius:8px;display:flex;align-items:center;justify-content:center;
+  font-size:14px;background:var(--green);color:#fff;font-weight:700;
+}
+.seat.used{background:#e5e7eb;color:#9ca3af}
+.seat-note{font-size:12px;color:var(--muted);margin-left:4px}
+
+.info-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
+.info-cell{background:var(--bg);border-radius:10px;padding:9px 12px}
+.info-cell .ic-label{font-size:11px;color:var(--muted)}
+.info-cell .ic-val{font-size:13.5px;font-weight:600;margin-top:2px}
+
+.reviews{border-top:1px solid var(--line);padding-top:12px}
+.reviews h4{font-size:13px;color:var(--muted);font-weight:600;margin-bottom:8px}
+.review{background:var(--bg);border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:13px}
+.review .rv-head{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:3px}
+.review .rv-stars{color:var(--orange)}
+
+/* countdown card */
+.count-card{
+  display:none;background:var(--blue-light);border:1.5px solid #bfdbfe;border-radius:14px;
+  padding:14px;margin-bottom:14px;text-align:center;
+}
+.count-card.warn{background:var(--orange-light);border-color:#fde68a}
+.count-card.over{background:#fee2e2;border-color:#fecaca}
+.count-card .cc-label{font-size:12px;color:var(--muted)}
+.count-card .cc-time{font-size:34px;font-weight:800;font-variant-numeric:tabular-nums;margin:4px 0;color:var(--blue-dark)}
+.count-card.warn .cc-time{color:#b45309}
+.count-card.over .cc-time{color:var(--red)}
+.count-card .cc-tip{font-size:12px;color:var(--muted)}
+
+/* action buttons */
+.actions{display:flex;gap:10px;margin-top:14px}
+.btn{
+  flex:1;border:none;border-radius:12px;padding:13px 0;font-size:15px;font-weight:700;
+  cursor:pointer;transition:opacity .15s,transform .1s;font-family:inherit;
+}
+.btn:active{transform:scale(.97)}
+.btn-primary{background:var(--blue);color:#fff;box-shadow:0 4px 14px rgba(37,99,235,.35)}
+.btn-primary:disabled{background:#cbd5e1;box-shadow:none;cursor:not-allowed}
+.btn-ghost{background:#eef2ff;color:var(--blue-dark)}
+.btn-danger{background:#fee2e2;color:var(--red)}
+
+/* rating stars */
+.stars{display:flex;gap:6px;justify-content:center;margin:10px 0 14px}
+.star{
+  font-size:32px;cursor:pointer;color:#d1d5db;transition:transform .12s;user-select:none;
+}
+.star.on{color:var(--orange)}
+.star:hover{transform:scale(1.15)}
+
+/* toast */
+#toast{
+  position:fixed;left:50%;bottom:110px;transform:translateX(-50%) translateY(20px);
+  background:rgba(15,23,42,.88);color:#fff;padding:10px 20px;border-radius:999px;
+  font-size:13.5px;z-index:2000;opacity:0;pointer-events:none;transition:all .25s;
+  white-space:nowrap;max-width:90vw;overflow:hidden;text-overflow:ellipsis;
+}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* my session pill (top-right under header when active) */
+#sessionPill{
+  display:none;position:fixed;top:62px;right:12px;z-index:1150;
+  background:var(--green);color:#fff;border-radius:999px;padding:8px 14px;
+  font-size:13px;font-weight:700;box-shadow:0 4px 14px rgba(22,163,74,.4);
+  cursor:pointer;font-variant-numeric:tabular-nums;
+}
+
+/* legend */
+#legend{
+  position:fixed;right:12px;bottom:16px;z-index:1100;background:rgba(255,255,255,.95);
+  border-radius:12px;padding:10px 14px;box-shadow:0 4px 16px rgba(15,23,42,.14);
+  font-size:11.5px;color:var(--muted);line-height:1.9;
+}
+#legend .lg-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:middle}
+#legend b{color:var(--ink);font-size:12px;display:block;margin-bottom:2px}
+
+@media (min-width:768px){
+  #sheet{left:50%;width:460px;margin-left:-230px;border-radius:20px}
+  .searchWrap{left:calc(50% - 218px);width:436px}
+  #chips{left:calc(50% - 218px);width:436px}
+  #legend{bottom:24px}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <span class="logo">🛵</span>
+  <div>
+    <h1>顺路驿站</h1>
+    <div class="sub">上海 · 杨浦/徐汇/黄浦/静安 · <span id="shopCount"></span> 个点位</div>
+  </div>
+  <div id="creditBadge" title="信用积分：超时使用会扣分">
+    信用分 <span class="pts" id="creditPts">100</span>
+  </div>
+</header>
+
+<div class="searchWrap">
+  <div id="searchBox">
+    <span class="icon">🔍</span>
+    <input id="searchInput" type="text" placeholder="搜索区、街道、店名（如：徐汇、咖啡）" autocomplete="off">
+    <button id="searchClear">✕</button>
+  </div>
+  <div id="results"></div>
+</div>
+
+<div id="chips"></div>
+
+<div id="map"></div>
+
+<div id="sessionPill">⏱ <span id="sessionTime">00:00</span></div>
+
+<div id="legend">
+  <b>图例</b>
+  <span class="lg-dot" style="background:var(--blue)"></span>有空位
+  <span class="lg-dot" style="background:var(--orange)"></span>仅剩 1 座
+  <span class="lg-dot" style="background:var(--red)"></span>坐满
+  <span class="lg-dot" style="background:#9ca3af"></span>非开放时段
+</div>
+
+<div id="sheet">
+  <div class="sheet-handle" id="sheetHandle"></div>
+  <div class="sheet-topbar">
+    <span class="st-title">站点详情</span>
+    <button class="sheet-close" id="sheetClose" title="关闭 (Esc)">✕</button>
+  </div>
+  <div class="sheet-body">
+    <div class="count-card" id="countCard">
+      <div class="cc-label">本次休息倒计时</div>
+      <div class="cc-time" id="ccTime">00:00</div>
+      <div class="cc-tip" id="ccTip">离座前记得评价哦</div>
+    </div>
+
+    <div class="shop-head">
+      <div class="s-icon" id="dIcon">☕</div>
+      <div class="s-main">
+        <div class="s-name" id="dName">—</div>
+        <div class="s-street" id="dStreet">—</div>
+        <div id="dBadges"></div>
+      </div>
+    </div>
+
+    <div class="seats" id="dSeats"></div>
+
+    <div class="info-grid">
+      <div class="info-cell"><div class="ic-label">开放时段</div><div class="ic-val" id="dHours">—</div></div>
+      <div class="info-cell"><div class="ic-label">设施</div><div class="ic-val" id="dFacility">饮水 · 插座</div></div>
+      <div class="info-cell"><div class="ic-label">友好度</div><div class="ic-val" id="dRating">—</div></div>
+      <div class="info-cell"><div class="ic-label">今日服务</div><div class="ic-val" id="dServed">—</div></div>
+    </div>
+
+    <div class="reviews">
+      <h4>骑手评价</h4>
+      <div id="dReviews"></div>
+    </div>
+
+    <div class="actions" id="dActions"></div>
+    <div class="stars" id="dStars" style="display:none"></div>
+  </div>
+</div>
+
+<div id="toast"></div>
+<div id="tapHint">点击地图空白处也可关闭</div>
+
+<script src="lib/leaflet.js"></script>
+<script>
+/* =====================================================
+   顺路驿站 — 杨浦区试点片区演示（赤峰路·国康路·彰武路·鞍山路）
+   数据为按计划书设定构造的演示数据；签到为点位级记录，
+   不采集骑手轨迹（计划书 3.1 数字层）。
+===================================================== */
+
+/* ---------- 店铺数据（mock，覆盖 4 个中心城区的骑手密集片区） ----------
+   杨浦·同济片区为计划书试点片区（数据最全），其余三区为拓展演示点位，
+   坐标取自各片区真实商圈/街道位置，店名为演示数据。 */
+const SHOPS = [
+  /* ===== 杨浦区 · 赤峰路—国康路（试点片区） ===== */
+  {id:1, name:"赤峰咖啡·设计店", icon:"☕", district:"杨浦区", street:"赤峰路", addr:"赤峰路 65 号", lat:31.2827, lng:121.5080, seats:[null,null], hours:[[10,11],[14,16.5]], facility:"饮水·插座·卫生间", tags:["咖啡","轻食"],
+   reviews:[["陈师傅","4","插座多，能充手机，老板没催"],["骑手小刘","5","中午等人就在这坐 10 分钟，很方便"]], served:23},
+  {id:2, name:"半岛轻食", icon:"🥗", district:"杨浦区", street:"赤峰路", addr:"赤峰路 89 号", lat:31.2835, lng:121.5092, seats:[null,null], hours:[[10,11],[14,16.5]], facility:"饮水·插座", tags:["轻食"],
+   reviews:[["小马","4","环境安静，位置有点小"]], served:15},
+  {id:3, name:"快图图文打印", icon:"🖨️", district:"杨浦区", street:"赤峰路", addr:"赤峰路 33 号", lat:31.2819, lng:121.5069, seats:[null], hours:[[10,11],[14,16.5]], facility:"饮水", tags:["图文"],
+   reviews:[["王师傅","3","有座位但夏天有点热"]], served:8},
+  {id:4, name:"南山咖啡", icon:"☕", district:"杨浦区", street:"赤峰路", addr:"赤峰路 102 号", lat:31.2841, lng:121.5104, seats:[null,null,null], hours:[[10,11],[14,16.5]], facility:"饮水·插座·卫生间", tags:["咖啡"],
+   reviews:[["老周","5","店里很客气，还倒水给我们"],["阿俊","4","下午两点半人少，好坐"]], served:31},
+  {id:5, name:"杨浦设计书店", icon:"📚", district:"杨浦区", street:"赤峰路", addr:"赤峰路 71 弄 2 号", lat:31.2823, lng:121.5074, seats:[null,null], hours:[[10,11],[14,16.5]], facility:"饮水·插座", tags:["书店"],
+   reviews:[["小赵","5","看书位空着就让我们坐了"]], served:12},
+  {id:6, name:"国康便利店", icon:"🏪", district:"杨浦区", street:"国康路", addr:"国康路 25 号", lat:31.2862, lng:121.5106, seats:[null,null], hours:[[10,11],[14,16.5]], facility:"饮水·插座", tags:["便利店"],
+   reviews:[["大鹏","4","进门方便，不用绕路"],["小李","5","有空调，夏天救命"]], served:27},
+  {id:7, name:"园区快餐·国康店", icon:"🍚", district:"杨浦区", street:"国康路", addr:"国康路 46 号", lat:31.2868, lng:121.5115, seats:[null], hours:[[10,11],[14,16.5]], facility:"饮水", tags:["快餐"],
+   reviews:[["强哥","3","下午能用，中午不行"]], served:9},
+  {id:8, name:"国康简餐", icon:"🍱", district:"杨浦区", street:"国康路", addr:"国康路 58 号", lat:31.2871, lng:121.5122, seats:[null,null], hours:[[10,11],[14,16.5]], facility:"饮水·插座·卫生间", tags:["简餐"],
+   reviews:[["骑手老吴","5","卫生间能用，这个最实在"],["小飞","4"]], served:19},
+  {id:9, name:"科技园奶茶", icon:"🧋", district:"杨浦区", street:"国康路", addr:"国康路 30 号", lat:31.2857, lng:121.5101, seats:[null,null,null], hours:[[10,11],[14,16.5]], facility:"饮水·插座", tags:["奶茶"],
+   reviews:[["小雨","4","座位软的，歇脚舒服"]], served:22},
+  {id:10, name:"国康面馆", icon:"🍜", district:"杨浦区", street:"国康路", addr:"国康路 72 号", lat:31.2875, lng:121.5129, seats:[null,null], hours:[[10,11],[14,16.5]], facility:"饮水", tags:["粉面"],
+   reviews:[["阿坤","4","老板人好，不赶人"]], served:14},
+  {id:11, name:"彰武奶茶店", icon:"🧋", district:"杨浦区", street:"彰武路", addr:"彰武路 8 号", lat:31.2810, lng:121.5045, seats:[null,null,null], hours:[[10,11],[14,16.5]], facility:"饮水·插座", tags:["奶茶"],
+   reviews:[["小郑","5","就在取餐那排，抬脚就到"],["大白","4","晚市前都能坐"]], served:29},
+  {id:12, name:"彰武粉面馆", icon:"🍜", district:"杨浦区", street:"彰武路", addr:"彰武路 15 号", lat:31.2806, lng:121.5051, seats:[null,null], hours:[[10,11],[14,16.5]], facility:"饮水", tags:["粉面"],
+   reviews:[["老代","3","下午三点后位置多一点"]], served:11},
+  {id:13, name:"夜巷烧烤", icon:"🍢", district:"杨浦区", street:"彰武路", addr:"彰武路 21 号", lat:31.2802, lng:121.5057, seats:[null], hours:[[10,11],[14,16.5]], facility:"饮水", tags:["烧烤"],
+   reviews:[["小杨","4","白天是空座，能用"]], served:6},
+  {id:14, name:"彰武小吃店", icon:"🥟", district:"杨浦区", street:"彰武路", addr:"彰武路 28 号", lat:31.2799, lng:121.5063, seats:[null,null], hours:[[10,11],[14,16.5]], facility:"饮水·插座", tags:["小吃"],
+   reviews:[["阿力","4","甜品柜旁边有排座"]], served:13},
+  {id:15, name:"彰武果饮店", icon:"🥤", district:"杨浦区", street:"彰武路", addr:"彰武路 5 号", lat:31.2813, lng:121.5041, seats:[null,null,null], hours:[[10,11],[14,16.5]], facility:"饮水·插座·卫生间", tags:["果饮"],
+   reviews:[["小苏","5","有卫生间，能给手机充电，五星"],["老金","4"]], served:25},
+  {id:16, name:"鞍山社区食堂", icon:"🍲", district:"杨浦区", street:"鞍山路", addr:"鞍山路 240 号", lat:31.2773, lng:121.5006, seats:[null,null,null,null], hours:[[10,11],[14,16.5]], facility:"饮水·插座·卫生间", tags:["社区餐饮"],
+   reviews:[["李师傅","5","座位多，社区食堂最欢迎我们"],["飞哥","5"]], served:36},
+  {id:17, name:"菜场口点心店", icon:"🥠", district:"杨浦区", street:"鞍山路", addr:"鞍山路 215 号", lat:31.2777, lng:121.5012, seats:[null,null], hours:[[10,11],[14,16.5]], facility:"饮水", tags:["点心"],
+   reviews:[["小唐","4","早市完就空了，下午正好"]], served:16},
+  {id:18, name:"鞍山面饭馆", icon:"🍚", district:"杨浦区", street:"鞍山路", addr:"鞍山路 198 号", lat:31.2781, lng:121.5018, seats:[null], hours:[[10,11],[14,16.5]], facility:"饮水", tags:["简餐"],
+   reviews:[["大勇","3","只有一个座，先到先得"]], served:7},
+  {id:19, name:"鞍山小馆", icon:"🥘", district:"杨浦区", street:"鞍山路", addr:"鞍山路 180 号", lat:31.2785, lng:121.5024, seats:[null,null], hours:[[10,11],[14,16.5]], facility:"饮水·插座", tags:["小炒"],
+   reviews:[["小秦","4","下午能坐，老板不打扰"]], served:12},
+  {id:20, name:"鞍山豆浆铺", icon:"🥛", district:"杨浦区", street:"鞍山路", addr:"鞍山路 165 号", lat:31.2789, lng:121.5030, seats:[null,null], hours:[[10,11],[14,16.5]], facility:"饮水·插座", tags:["早餐"],
+   reviews:[["骑手小何","5","早上送完单来歇一会，很踏实"],["老潘","4"]], served:20},
+
+  /* ===== 徐汇区 · 漕河泾/徐家汇商圈（计划书图1-1提到漕河泾小哥驿站所在区） ===== */
+  {id:21, name:"漕河泾便利店", icon:"🏪", district:"徐汇区", street:"宜山路", addr:"宜山路 900 号", lat:31.1728, lng:121.3974, seats:[null,null,null], hours:[[10,11],[14,16.5]], facility:"饮水·插座", tags:["便利店"],
+   reviews:[["老纪","5","园区门口，取完餐两步就到"],["小严","4","空调足"]], served:28},
+  {id:22, name:"徐家汇轻食吧", icon:"🥗", district:"徐汇区", street:"华石路", addr:"华石路 12 号", lat:31.1933, lng:121.4373, seats:[null,null], hours:[[10,11],[14,16.5]], facility:"饮水·插座·卫生间", tags:["轻食"],
+   reviews:[["小鲁","4","下午人少，很安静"]], served:14},
+  {id:23, name:"田林面馆", icon:"🍜", district:"徐汇区", street:"田林路", addr:"田林路 101 号", lat:31.1739, lng:121.4106, seats:[null,null], hours:[[10,11],[14,16.5]], facility:"饮水", tags:["粉面"],
+   reviews:[["大飞","4","老板不赶人，可以踏实歇会"]], served:11},
+  {id:24, name:"漕宝快餐店", icon:"🍚", district:"徐汇区", street:"漕宝路", addr:"漕宝路 88 号", lat:31.1631, lng:121.4068, seats:[null], hours:[[10,11],[14,16.5]], facility:"饮水", tags:["快餐"],
+   reviews:[["小贺","3","只有一个座，碰运气"]], served:6},
+  {id:25, name:"衡山咖啡角", icon:"☕", district:"徐汇区", street:"衡山路", addr:"衡山路 308 号", lat:31.2064, lng:121.4451, seats:[null,null], hours:[[10,11],[14,16.5]], facility:"饮水·插座", tags:["咖啡"],
+   reviews:[["小展","5","街边店，坐门口能看到车，不怕错过单"],["阿蓝","4"]], served:18},
+
+  /* ===== 黄浦区 · 人民广场/南京东路商圈 ===== */
+  {id:26, name:"人民广场快餐驿", icon:"🍱", district:"黄浦区", street:"九江路", addr:"九江路 555 号", lat:31.2323, lng:121.4736, seats:[null,null,null], hours:[[10,11],[14,16.5]], facility:"饮水·插座·卫生间", tags:["快餐"],
+   reviews:[["老潘","5","市中心能有免费座位，难得"],["小舟","4","高峰后去基本有位"]], served:33},
+  {id:27, name:"南京东路茶饮店", icon:"🧋", district:"黄浦区", street:"南京东路", addr:"南京东路 720 号", lat:31.2354, lng:121.4802, seats:[null,null], hours:[[10,11],[14,16.5]], facility:"饮水", tags:["奶茶"],
+   reviews:[["小瞿","4","取餐动线上，顺路"],["阿慧","3","下午两点后人多"]], served:17},
+  {id:28, name:"外滩简餐小站", icon:"🥘", district:"黄浦区", street:"四川中路", addr:"四川中路 213 号", lat:31.2401, lng:121.4862, seats:[null,null], hours:[[10,11],[14,16.5]], facility:"饮水·插座", tags:["简餐"],
+   reviews:[["大梁","4","电动车好停"],["小柯","4"]], served:15},
+  {id:29, name:"老西门点心铺", icon:"🥠", district:"黄浦区", street:"中华路", addr:"中华路 1409 号", lat:31.2225, lng:121.4846, seats:[null,null], hours:[[10,11],[14,16.5]], facility:"饮水", tags:["点心"],
+   reviews:[["小贾","4","老城区店，人客气"]], served:9},
+  {id:30, name:"豫园豆浆小店", icon:"🥛", district:"黄浦区", street:"方浜中路", addr:"方浜中路 271 号", lat:31.2271, lng:121.4892, seats:[null], hours:[[10,11],[14,16.5]], facility:"饮水", tags:["早餐"],
+   reviews:[["老傅","3","座位少但愿意让骑手坐，赞"]], served:8},
+
+  /* ===== 静安区 · 大宁/静安寺商圈 ===== */
+  {id:31, name:"大宁便利店", icon:"🏪", district:"静安区", street:"共和新路", addr:"共和新路 1900 号", lat:31.2724, lng:121.4527, seats:[null,null,null], hours:[[10,11],[14,16.5]], facility:"饮水·插座·卫生间", tags:["便利店"],
+   reviews:[["小尹","5","商场后门就是，不用走大路"],["老罗","4","卫生间干净"]], served:26},
+  {id:32, name:"大宁轻食小馆", icon:"🥗", district:"静安区", street:"大宁路", addr:"大宁路 550 号", lat:31.2769, lng:121.4558, seats:[null,null], hours:[[10,11],[14,16.5]], facility:"饮水·插座", tags:["轻食"],
+   reviews:[["小任","4","写字楼区，下午空得很"]], served:13},
+  {id:33, name:"静安寺咖啡点", icon:"☕", district:"静安区", street:"愚园路", addr:"愚园路 68 号", lat:31.2249, lng:121.4463, seats:[null,null], hours:[[10,11],[14,16.5]], facility:"饮水·插座", tags:["咖啡"],
+   reviews:[["小汪","5","店员主动倒了热水，感动"],["阿良","4"]], served:21},
+  {id:34, name:"昌平路面馆", icon:"🍜", district:"静安区", street:"昌平路", addr:"昌平路 428 号", lat:31.2447, lng:121.4535, seats:[null,null], hours:[[10,11],[14,16.5]], facility:"饮水", tags:["粉面"],
+   reviews:[["小岑","4","离取餐点 50 米，真·顺路"]], served:12},
+  {id:35, name:"彭浦快餐店", icon:"🍚", district:"静安区", street:"闻喜路", addr:"闻喜路 590 号", lat:31.2795, lng:121.4461, seats:[null], hours:[[10,11],[14,16.5]], facility:"饮水", tags:["快餐"],
+   reviews:[["老闵","3","一个座，先到先得"]], served:7},
+];
+
+/* 区级行政中心视角（点击 chip 飞过去） */
+const DISTRICTS = {
+  "杨浦区":{lat:31.2815, lng:121.5065, zoom:15, note:"试点片区"},
+  "徐汇区":{lat:31.1800, lng:121.4100, zoom:14, note:"拓展片区"},
+  "黄浦区":{lat:31.2310, lng:121.4800, zoom:14, note:"拓展片区"},
+  "静安区":{lat:31.2550, lng:121.4500, zoom:14, note:"拓展片区"},
+};
+
+/* 时段白名单（计划书 3.1 空间层） */
+const OPEN_HOURS_TXT = "10:00–11:00 · 14:00–16:30";
+const LIMIT_MIN = 20;          // 单次限时（分钟）—— 计划书"限时使用"
+const WARN_AT = 5;             // 剩 5 分钟提醒
+const CREDIT_KEY = "alongway_credit";
+
+/* ---------- state ---------- */
+let credit = +(localStorage.getItem(CREDIT_KEY) ?? 100);
+let activeShop = null;      // 当前详情卡店铺
+let session = null;         // {shopId, start}
+let ratingShop = null, ratingVal = 0;
+let markers = {};
+let curDistrict = "全部";
+
+/* ---------- helpers ---------- */
+const $ = id => document.getElementById(id);
+function nowH(){ const d=new Date(); return d.getHours()+d.getMinutes()/60; }
+function isOpen(shop){ const h=nowH(); return shop.hours.some(([a,b])=>h>=a&&h<b); }
+function usedCount(shop){ return shop.seats.filter(s=>s!==null).length; }
+function statusOf(shop){
+  if(!isOpen(shop)) return "closed";
+  const u=usedCount(shop), n=shop.seats.length;
+  return u===n ? "full" : (n-u===1 ? "low" : "open");
+}
+const STATUS_TXT = {open:"有空位",low:"仅剩 1 座",full:"已坐满",closed:"非开放时段"};
+const STATUS_CLS = {open:"badge-open",low:"badge-low",full:"badge-full",closed:"badge-closed"};
+function toast(msg){
+  const t=$("toast"); t.textContent=msg; t.classList.add("show");
+  clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("show"),2200);
+}
+function saveCredit(){ localStorage.setItem(CREDIT_KEY, credit); $("creditPts").textContent=credit; }
+function avgRating(shop){
+  if(!shop.reviews.length) return "—";
+  return (shop.reviews.reduce((s,r)=>s+ +r[1],0)/shop.reviews.length).toFixed(1)+" 分";
+}
+
+/* ---------- map ---------- */
+/* 区级 chip 条压在搜索框下方；地图初始视图覆盖 4 个区 */
+const map = L.map("map",{zoomControl:false}).setView([31.2450,121.4650],12);
+L.tileLayer("https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}",{
+  subdomains:"1234", maxZoom:18, attribution:"© 高德地图 · 演示数据"
+}).addTo(map);
+L.control.zoom({position:"bottomleft"}).addTo(map);
+
+/* 骑手起始点：四平路校区 1 号门附近 */
+const rider = L.marker([31.2830,121.5050],{
+  icon:L.divIcon({className:"",html:'<div class="pin pin-open"><div class="dot" style="background:#111827"><span>🛵</span></div></div>',
+    iconSize:[36,36],iconAnchor:[18,18]})
+}).addTo(map);
+
+function pinCls(st){return st==="full"?"pin-full":st==="low"?"pin-low":st==="open"?"pin-open":"pin-closed";}
+function visibleShops(){
+  return curDistrict==="全部" ? SHOPS : SHOPS.filter(s=>s.district===curDistrict);
+}
+function renderMarkers(){
+  Object.values(markers).forEach(m=>map.removeLayer(m)); markers={};
+  visibleShops().forEach(shop=>{
+    const st=statusOf(shop);
+    const m=L.marker([shop.lat,shop.lng],{
+      icon:L.divIcon({className:"",iconSize:[36,36],iconAnchor:[18,34],
+        html:`<div class="pin ${pinCls(st)}${activeShop&&activeShop.id===shop.id?" active":""}"><div class="dot"><span>${shop.icon}</span></div></div>`})
+    }).addTo(map);
+    m.on("click",()=>openSheet(shop,true));
+    markers[shop.id]=m;
+  });
+}
+
+/* ---------- search ---------- */
+const input=$("searchInput"), results=$("results");
+input.addEventListener("input",()=>{
+  const q=input.value.trim().toLowerCase();
+  $("searchClear").style.display=q?"block":"none";
+  if(!q){ results.style.display="none"; return; }
+  const pool=SHOPS; /* 搜索跨区全量 */
+  const hits=pool.filter(s=>s.name.toLowerCase().includes(q)||s.street.includes(q)||
+    s.district.includes(q)||
+    s.addr.toLowerCase().includes(q)||(s.tags||[]).some(t=>t.toLowerCase().includes(q)));
+  renderResults(hits);
+});
+$("searchClear").onclick=()=>{input.value="";input.dispatchEvent(new Event("input"));input.focus();};
+function renderResults(hits){
+  results.innerHTML=hits.length?hits.map(s=>{
+    const st=statusOf(s);
+    return `<div class="result-item" data-id="${s.id}">
+      <div class="ri-icon">${s.icon}</div>
+      <div class="ri-main">
+        <div class="ri-name">${s.name}</div>
+        <div class="ri-meta">${s.district} · ${s.street} · ${STATUS_TXT[st]}</div>
+      </div></div>`;
+  }).join(""):`<div class="result-empty">没找到相关点位，换个词试试</div>`;
+  results.style.display="block";
+  results.querySelectorAll(".result-item").forEach(el=>{
+    el.onclick=()=>{
+      const shop=SHOPS.find(s=>s.id==el.dataset.id);
+      results.style.display="none"; input.value=""; $("searchClear").style.display="none";
+      /* 跨区搜索：切到该店所在区再飞过去 */
+      if(shop.district!==curDistrict){ curDistrict=shop.district; renderChips(); renderMarkers(); }
+      map.flyTo([shop.lat,shop.lng],17,{duration:.6});
+      setTimeout(()=>openSheet(shop,true),650);
+    };
+  });
+}
+
+/* ---------- district chips ---------- */
+function renderChips(){
+  const box=$("chips");
+  const districts=["全部",...Object.keys(DISTRICTS)];
+  box.innerHTML=districts.map(d=>{
+    const n=d==="全部"?SHOPS.length:SHOPS.filter(s=>s.district===d).length;
+    return `<button class="chip ${curDistrict===d?"on":""}" data-d="${d}">${d}<span class="cnt">${n}</span></button>`;
+  }).join("");
+  box.querySelectorAll(".chip").forEach(c=>{
+    c.onclick=()=>{
+      curDistrict=c.dataset.d;
+      closeSheet(); renderChips(); renderMarkers();
+      const d=DISTRICTS[curDistrict];
+      if(d) map.flyTo([d.lat,d.lng],d.zoom,{duration:.7});
+    };
+  });
+}
+
+/* ---------- bottom sheet ---------- */
+function badgeHTML(st){return `<span class="badge ${STATUS_CLS[st]}">${STATUS_TXT[st]}</span>`;}
+function seatsHTML(shop){
+  return shop.seats.map(s=>`<div class="seat ${s!==null?"used":""}">${s!==null?"✓":"空"}</div>`).join("")
+    +`<span class="seat-note">${usedCount(shop)}/${shop.seats.length} 已用</span>`;
+}
+function reviewsHTML(shop){
+  return shop.reviews.slice(0,4).map(r=>
+    `<div class="review"><div class="rv-head"><span>${r[0]}</span><span class="rv-stars">${"★".repeat(+r[1])}${"☆".repeat(5-+r[1])}</span></div>${r[2]?`<div>${r[2]}</div>`:""}</div>`
+  ).join("")||`<div class="review" style="color:var(--muted)">还没有评价，来做第一个吧</div>`;
+}
+function openSheet(shop,pan){
+  activeShop=shop; renderMarkers(); showTapHint();
+  if(pan) map.panTo([shop.lat,shop.lng],{animate:true});
+  $("dIcon").textContent=shop.icon;
+  $("dName").textContent=shop.name;
+  $("dStreet").textContent=`${shop.district} · ${shop.street} · ${shop.addr}`;
+  $("dBadges").innerHTML=badgeHTML(statusOf(shop))+(session&&session.shopId===shop.id?`<span class="badge badge-open">⏱ 使用中</span>`:"");
+  $("dSeats").innerHTML=seatsHTML(shop);
+  $("dHours").textContent=OPEN_HOURS_TXT;
+  $("dFacility").textContent=shop.facility;
+  $("dRating").textContent=avgRating(shop);
+  $("dServed").textContent=shop.served+" 人次";
+  $("dReviews").innerHTML=reviewsHTML(shop);
+  renderActions(); renderStars(); 
+  $("sheet").classList.add("open");
+  document.body.classList.add("sheet-open");
+}
+function closeSheet(){
+  $("sheet").classList.remove("open");
+  document.body.classList.remove("sheet-open");
+  activeShop=null; renderMarkers();
+}
+$("sheetClose").onclick=closeSheet;
+$("sheetHandle").onclick=closeSheet;
+document.addEventListener("keydown",e=>{ if(e.key==="Escape") closeSheet(); });
+
+/* 点地图空白处关闭详情卡 */
+map.on("click",closeSheet);
+/* 关闭按钮/横条点击不要冒泡触发 map click */
+$("sheet").addEventListener("click",e=>e.stopPropagation());
+
+/* 横条下滑手势关闭 */
+(function(){
+  const handle=$("sheetHandle"); let startY=null;
+  handle.addEventListener("pointerdown",e=>{startY=e.clientY;handle.setPointerCapture(e.pointerId);});
+  handle.addEventListener("pointermove",e=>{
+    if(startY===null)return;
+    const dy=Math.max(0,e.clientY-startY);
+    $("sheet").style.transform=`translateY(${dy}px)`;
+  });
+  handle.addEventListener("pointerup",e=>{
+    if(startY===null)return;
+    const dy=Math.max(0,e.clientY-startY);
+    $("sheet").style.transform="";
+    if(dy>50) closeSheet();
+    startY=null;
+  });
+})();
+
+/* 首次打开详情卡时提示一次"点空白可关" */
+let tapHintShown=false;
+function showTapHint(){
+  if(tapHintShown)return; tapHintShown=true;
+  const h=$("tapHint"); h.classList.add("show");
+  setTimeout(()=>h.classList.remove("show"),2600);
+}
+
+function renderActions(){
+  const box=$("dActions"); const shop=activeShop; const st=statusOf(shop);
+  $("dStars").style.display="none";
+  if(session&&session.shopId===shop.id){
+    box.innerHTML=`<button class="btn btn-danger" onclick="endSession()">离座并评价</button>`;
+  }else if(session){
+    box.innerHTML=`<button class="btn btn-primary" disabled>已在其他点位使用中</button>`;
+  }else if(st==="closed"){
+    box.innerHTML=`<button class="btn btn-primary" disabled>非开放时段（${OPEN_HOURS_TXT}）</button>`;
+  }else if(st==="full"){
+    box.innerHTML=`<button class="btn btn-primary" disabled>座位已满</button>
+      <button class="btn btn-ghost" onclick="toast('已为您关注该点位，有空位时提醒')">有空位提醒我</button>`;
+  }else{
+    box.innerHTML=`<button class="btn btn-primary" onclick="checkIn()">扫码签到（演示）</button>
+      <button class="btn btn-ghost" onclick="toast('已收藏 · 下次快速到达')">☆ 收藏</button>`;
+  }
+}
+
+/* ---------- check-in / countdown / credit ---------- */
+function checkIn(){
+  const shop=activeShop, st=statusOf(shop);
+  if(!shop||st!=="open"&&st!=="low") return;
+  const free=shop.seats.indexOf(null);
+  if(free<0){toast("手慢一步，座位刚被占了");renderActions();return;}
+  shop.seats[free]=true; shop.served++;
+  session={shopId:shop.id,start:Date.now()};
+  renderMarkers(); openSheet(shop,false); renderActions();
+  toast(`已签到 ${shop.name} · 限时 ${LIMIT_MIN} 分钟`);
+  startTicker();
+}
+function startTicker(){ ticker=setInterval(tick,1000); tick(); }
+let ticker=null;
+function tick(){
+  if(!session){clearInterval(ticker);return;}
+  const el=(Date.now()-session.start)/1000, rem=LIMIT_MIN*60-el;
+  const mm=String(Math.max(0,Math.floor(rem/60))).padStart(2,"0"), ss=String(Math.max(0,Math.floor(rem%60))).padStart(2,"0");
+  $("ccTime").textContent=`${mm}:${ss}`;
+  const card=$("countCard");
+  card.style.display="block";
+  card.className="count-card"+(rem<0?" over":rem<=WARN_AT*60?" warn":"");
+  $("ccTip").textContent=rem<0?"已超时！离座评价可减少信用分损失":"剩 "+Math.ceil(rem/60)+" 分钟，超时会扣信用分";
+  $("sessionPill").style.display="block";
+  $("sessionTime").textContent=rem>=0?`${mm}:${ss}`:`超时 ${mm.replace('-','')+''}:${ss}`;
+  $("sessionTime").textContent=rem>=0?`${mm}:${ss}`:`-${mm}:${ss}`;
+  if(activeShop&&activeShop.id===session.shopId){
+    $("dBadges").innerHTML=badgeHTML(statusOf(activeShop))+`<span class="badge badge-open">⏱ 使用中</span>`;
+  }
+}
+function endSession(){
+  if(!session)return;
+  const shop=SHOPS.find(s=>s.id===session.shopId);
+  const el=(Date.now()-session.start)/60000;
+  const over=el>LIMIT_MIN;
+  const idx=shop.seats.indexOf(true); if(idx>=0)shop.seats[idx]=null;
+  session=null; clearInterval(ticker);
+  $("countCard").style.display="none"; $("sessionPill").style.display="none";
+  ratingShop=shop; ratingVal=0;
+  $("dStars").style.display="flex"; renderStars();
+  $("dActions").innerHTML=`<div style="font-size:14px;font-weight:600;padding:6px 0 0">给 ${shop.name} 打个分吧</div>`;
+  if(over){ credit=Math.max(0,credit-5); saveCredit(); toast(`超时使用 ${Math.round(el-LIMIT_MIN)} 分钟 · 信用分 −5`); }
+}
+function renderStars(){
+  const box=$("dStars");
+  box.innerHTML=[1,2,3,4,5].map(i=>`<span class="star ${i<=ratingVal?"on":""}" data-v="${i}">${i<=ratingVal?"★":"☆"}</span>`).join("");
+  box.querySelectorAll(".star").forEach(st=>{
+    st.onclick=()=>{
+      ratingVal=+st.dataset.v;
+      ratingShop.reviews.unshift(["我",String(ratingVal),["","不太行","一般","还不错","很好，会再来","超友好！这店必火"][ratingVal]||""]);
+      const shop=ratingShop; ratingShop=null; ratingVal=0;
+      $("dStars").style.display="none";
+      openSheet(shop,false); toast("感谢评价 · 商户友好度已更新");
+      saveCredit(); credit+=1; saveCredit(); // 评价 +1
+      toast("评价成功 · 信用分 +1");
+    };
+  });
+}
+
+/* ---------- init ---------- */
+$("creditPts").textContent=credit;
+$("creditBadge").onclick=()=>toast(`信用分规则：按时离座不扣分，评价 +1，超时 −5/次。当前 ${credit} 分`);
+$("shopCount").textContent=SHOPS.length;
+renderChips(); renderMarkers();
+/* 模拟真实感：不定期随机占用/释放个别座位（仅演示） */
+setInterval(()=>{
+  const pool=visibleShops();
+  const s=pool[Math.floor(Math.random()*pool.length)];
+  if(!isOpen(s))return;
+  const used=usedCount(s);
+  if(Math.random()<.5&&used<s.seats.length){s.seats[s.seats.indexOf(null)]=true;}
+  else if(used>0){s.seats[s.seats.indexOf(true)]=null;}
+  renderMarkers();
+  if(activeShop&&!session)openSheet(activeShop,false);
+},8000);
+</script>
+</body>
+</html>
